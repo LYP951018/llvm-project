@@ -495,6 +495,12 @@ public:
                                            Expr *Expr,
                                            Sema::ConditionKind Kind);
 
+  enum class IfSubStmtKind {
+    Then,
+    Else, 
+  };
+  StmtResult TransformIfSubStmt(Stmt* S, const IfStmt* If, const Sema::ConditionResult& Cond, IfSubStmtKind SubStmtKind);
+
   /// Transform the attributes associated with the given declaration and
   /// place them on the new declaration.
   ///
@@ -4557,6 +4563,43 @@ Sema::ConditionResult TreeTransform<Derived>::TransformCondition(
   return Sema::ConditionResult();
 }
 
+template<typename Derived>
+StmtResult
+TreeTransform<Derived>::TransformIfSubStmt(Stmt *S, const IfStmt *If,
+                                           const Sema::ConditionResult &Cond,
+                                           IfSubStmtKind SubStmtKind) {
+  std::optional<bool> ConstexprConditionValue;
+  if (If->isConstexpr())
+    ConstexprConditionValue = Cond.getKnownValue();
+
+  const auto IsTaken = [&] {
+    if (!ConstexprConditionValue) {
+      return true;
+    }
+    if (*ConstexprConditionValue) {
+      return SubStmtKind == IfSubStmtKind::Then;
+    }
+    return SubStmtKind == IfSubStmtKind::Else;
+  };
+
+  // Transform the "then" branch.
+  StmtResult Then;
+  if (IsTaken()) {
+    EnterExpressionEvaluationContext Ctx(
+        getSema(), Sema::ExpressionEvaluationContext::ImmediateFunctionContext,
+        nullptr, Sema::ExpressionEvaluationContextRecord::EK_Other,
+        SubStmtKind == IfSubStmtKind::Then ? If->isNonNegatedConsteval() : If->isNegatedConsteval());
+
+    return getDerived().TransformStmt(S);
+  } else {
+    // Discarded branch is replaced with empty CompoundStmt so we can keep
+    // proper source location for start and end of original branch, so
+    // subsequent transformations like CoverageMapping work properly
+    return new (getSema().Context)
+        CompoundStmt(If->getBeginLoc(), If->getEndLoc());
+  }
+}
+
 template <typename Derived>
 NestedNameSpecifierLoc TreeTransform<Derived>::TransformNestedNameSpecifierLoc(
     NestedNameSpecifierLoc NNS, QualType ObjectType,
@@ -8242,48 +8285,15 @@ TreeTransform<Derived>::TransformIfStmt(IfStmt *S) {
       return StmtError();
   }
 
-  // If this is a constexpr if, determine which arm we should instantiate.
-  std::optional<bool> ConstexprConditionValue;
-  if (S->isConstexpr())
-    ConstexprConditionValue = Cond.getKnownValue();
-
-  // Transform the "then" branch.
-  StmtResult Then;
-  if (!ConstexprConditionValue || *ConstexprConditionValue) {
-    EnterExpressionEvaluationContext Ctx(
-        getSema(), Sema::ExpressionEvaluationContext::ImmediateFunctionContext,
-        nullptr, Sema::ExpressionEvaluationContextRecord::EK_Other,
-        S->isNonNegatedConsteval());
-
-    Then = getDerived().TransformStmt(S->getThen());
-    if (Then.isInvalid())
-      return StmtError();
-  } else {
-    // Discarded branch is replaced with empty CompoundStmt so we can keep
-    // proper source location for start and end of original branch, so
-    // subsequent transformations like CoverageMapping work properly
-    Then = new (getSema().Context)
-        CompoundStmt(S->getThen()->getBeginLoc(), S->getThen()->getEndLoc());
+  StmtResult Then = getDerived().TransformIfSubStmt(S->getThen(), S, Cond,
+                                                    IfSubStmtKind::Then);
+  if (Then.isInvalid()) {
+    return StmtError();
   }
-
-  // Transform the "else" branch.
-  StmtResult Else;
-  if (!ConstexprConditionValue || !*ConstexprConditionValue) {
-    EnterExpressionEvaluationContext Ctx(
-        getSema(), Sema::ExpressionEvaluationContext::ImmediateFunctionContext,
-        nullptr, Sema::ExpressionEvaluationContextRecord::EK_Other,
-        S->isNegatedConsteval());
-
-    Else = getDerived().TransformStmt(S->getElse());
-    if (Else.isInvalid())
-      return StmtError();
-  } else if (S->getElse() && ConstexprConditionValue &&
-             *ConstexprConditionValue) {
-    // Same thing here as with <then> branch, we are discarding it, we can't
-    // replace it with NULL nor NullStmt as we need to keep for source location
-    // range, for CoverageMapping
-    Else = new (getSema().Context)
-        CompoundStmt(S->getElse()->getBeginLoc(), S->getElse()->getEndLoc());
+  StmtResult Else = getDerived().TransformIfSubStmt(S->getElse(), S, Cond,
+                                                   IfSubStmtKind::Else);
+  if (Else.isInvalid()) {
+    return StmtError();
   }
 
   if (!getDerived().AlwaysRebuild() &&

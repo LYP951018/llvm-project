@@ -19756,6 +19756,10 @@ static void DoMarkVarDeclReferenced(
   if (Var->isInvalidDecl())
     return;
 
+  if (Var->getName() == "x") {
+    int z = 0;
+  }
+
   auto *MSI = Var->getMemberSpecializationInfo();
   TemplateSpecializationKind TSK = MSI ? MSI->getTemplateSpecializationKind()
                                        : Var->getTemplateSpecializationKind();

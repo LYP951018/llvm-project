@@ -2404,6 +2404,17 @@ CapturingScopeInfo *Sema::getEnclosingLambdaOrBlock() const {
   return nullptr;
 }
 
+sema::LambdaScopeInfo * Sema::getEnclosingGenericLambda() const {
+   for (auto *Scope : llvm::reverse(FunctionScopes)) {
+    if (auto *LSI = dyn_cast<sema::LambdaScopeInfo>(Scope)) {
+      if (LSI->Lambda && LSI->Lambda->isGenericLambda()) {
+        return LSI;
+      }
+    }
+  }
+  return nullptr;
+}
+
 LambdaScopeInfo *Sema::getCurLambda(bool IgnoreNonLambdaCapturingScope) {
   if (FunctionScopes.empty())
     return nullptr;

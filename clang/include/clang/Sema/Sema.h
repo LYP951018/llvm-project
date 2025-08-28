@@ -718,6 +718,8 @@ public:
   /// Retrieve the current generic lambda info, if any.
   sema::LambdaScopeInfo *getCurGenericLambda();
 
+  sema::LambdaScopeInfo *getEnclosingGenericLambda() const;
+
   /// Retrieve the current captured region, if any.
   sema::CapturedRegionScopeInfo *getCurCapturedRegion();
 
@@ -8890,7 +8892,8 @@ public:
     LambdaScopeForCallOperatorInstantiationRAII(
         Sema &SemasRef, FunctionDecl *FD, MultiLevelTemplateArgumentList MLTAL,
         LocalInstantiationScope &Scope,
-        bool ShouldAddDeclsFromParentScope = true);
+        bool ShouldAddDeclsFromParentScope = true,
+        bool AddLocalVarsToCapture = true);
   };
 
   /// Compute the mangling number context for a lambda expression or
@@ -13533,6 +13536,8 @@ public:
                            const MultiLevelTemplateArgumentList &TemplateArgs,
                            bool EvaluateConstraint);
 
+  StmtResult SubStIfConstexprSubStmtDeferred(Stmt* S);
+
   /// Determine whether we are currently performing template instantiation.
   bool inTemplateInstantiation() const {
     return CodeSynthesisContexts.size() > NonInstantiationEntries;
@@ -13879,7 +13884,8 @@ private:
   /// instantiation scope.
   void addInstantiatedLocalVarsToScope(FunctionDecl *Function,
                                        const FunctionDecl *PatternDecl,
-                                       LocalInstantiationScope &Scope);
+                                       LocalInstantiationScope &Scope,
+                                       bool AddLocalVarsToCapture);
   /// Introduce the instantiated function parameters into the local
   /// instantiation scope, and set the parameter names to those used
   /// in the template.

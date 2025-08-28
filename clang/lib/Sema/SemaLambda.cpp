@@ -2172,6 +2172,34 @@ ExprResult Sema::BuildBlockForLambdaConversion(SourceLocation CurrentLocation,
   return BuildBlock;
 }
 
+StmtResult Sema::SubStIfConstexprSubStmtDeferred(Stmt *S) {
+  auto Function = dyn_cast<CXXMethodDecl>(CurContext);
+  auto PrimaryTemplate = Function->getPrimaryTemplate();
+  const auto ArgsForLambda = getTemplateInstantiationArgs(
+      Function, nullptr, false, std::nullopt, true, nullptr, true, false);
+  assert(PrimaryTemplate && "no primary template");
+  LocalInstantiationScope Scope(*this, /*CombineWithOuterScope=*/false);
+  clang::Sema::LambdaScopeForCallOperatorInstantiationRAII raii{
+      SemaRef, Function, ArgsForLambda, Scope, true, false};
+  if (FunctionTemplateDecl *FromMemTempl =
+          PrimaryTemplate->getInstantiatedFromMemberTemplate()) {
+    while (FromMemTempl->getInstantiatedFromMemberTemplate())
+      FromMemTempl = FromMemTempl->getInstantiatedFromMemberTemplate();
+    addInstantiatedParametersToScope(Function, FromMemTempl->getTemplatedDecl(),
+                                     Scope, ArgsForLambda);
+    addInstantiatedLocalVarsToScope(Function, FromMemTempl->getTemplatedDecl(),
+                                    Scope, false);
+    return SubstStmt(S, ArgsForLambda);
+  } else {
+    addInstantiatedParametersToScope(
+        Function, PrimaryTemplate->getTemplatedDecl(), Scope, ArgsForLambda);
+    addInstantiatedLocalVarsToScope(Function, FromMemTempl->getTemplatedDecl(),
+                                    Scope, false);
+    return SubstStmt(S, ArgsForLambda);
+  }
+}
+
+
 static FunctionDecl *getPatternFunctionDecl(FunctionDecl *FD) {
   if (FD->getTemplatedKind() == FunctionDecl::TK_MemberSpecialization) {
     while (FD->getInstantiatedFromMemberFunction())
@@ -2195,7 +2223,7 @@ static FunctionDecl *getPatternFunctionDecl(FunctionDecl *FD) {
 Sema::LambdaScopeForCallOperatorInstantiationRAII::
     LambdaScopeForCallOperatorInstantiationRAII(
         Sema &SemaRef, FunctionDecl *FD, MultiLevelTemplateArgumentList MLTAL,
-        LocalInstantiationScope &Scope, bool ShouldAddDeclsFromParentScope)
+        LocalInstantiationScope &Scope, bool ShouldAddDeclsFromParentScope, bool AddLocalVarsToCapture)
     : FunctionScopeRAII(SemaRef) {
   if (!isLambdaCallOperator(FD)) {
     FunctionScopeRAII::disable();
@@ -2233,7 +2261,8 @@ Sema::LambdaScopeForCallOperatorInstantiationRAII::
 
   for (auto [FDPattern, FD] : llvm::reverse(InstantiationAndPatterns)) {
     SemaRef.addInstantiatedParametersToScope(FD, FDPattern, Scope, MLTAL);
-    SemaRef.addInstantiatedLocalVarsToScope(FD, FDPattern, Scope);
+    SemaRef.addInstantiatedLocalVarsToScope(FD, FDPattern, Scope,
+                                            AddLocalVarsToCapture);
 
     if (isLambdaCallOperator(FD))
       SemaRef.addInstantiatedCapturesToScope(FD, FDPattern, Scope, MLTAL);

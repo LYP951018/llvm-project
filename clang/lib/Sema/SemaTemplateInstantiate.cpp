@@ -1524,6 +1524,10 @@ namespace {
                                 SmallVectorImpl<QualType> &Exceptions,
                                 bool &Changed);
 
+    StmtResult TransformIfSubStmt(Stmt *S, const IfStmt *If,
+                                  const Sema::ConditionResult &Cond,
+                                  IfSubStmtKind SubStmtKind);
+
     /// Rebuild the exception declaration and register the declaration
     /// as an instantiated local.
     VarDecl *RebuildExceptionDecl(VarDecl *ExceptionDecl,
@@ -1924,6 +1928,34 @@ bool TemplateInstantiator::TransformExceptionSpec(
     Changed = true;
   }
   return inherited::TransformExceptionSpec(Loc, ESI, Exceptions, Changed);
+}
+
+
+StmtResult
+TemplateInstantiator::TransformIfSubStmt(Stmt *S, const IfStmt *If,
+                                         const Sema::ConditionResult &Cond,
+                                         IfSubStmtKind SubStmtKind) {
+  if (!If->isConstexpr()) {
+    return inherited::TransformIfSubStmt(S, If, Cond, SubStmtKind);
+  }
+  if (isGenericLambdaCallOperatorSpecialization(SemaRef.CurContext)) {
+    if (!Cond.getKnownValue()) {
+      return S;
+    }
+    const bool CondValue = *Cond.getKnownValue();
+    const bool Taken = CondValue == (SubStmtKind == IfSubStmtKind::Then);
+    if (Taken) {
+      return SemaRef.SubStIfConstexprSubStmtDeferred(S);
+    } else {
+      return new (getSema().Context)
+          CompoundStmt(If->getBeginLoc(), If->getEndLoc());
+    }
+  }
+  if (SemaRef.getEnclosingGenericLambda() != nullptr && !Cond.getKnownValue()) {
+    return S;
+  }
+
+  return inherited::TransformIfSubStmt(S, If, Cond, SubStmtKind);
 }
 
 NamedDecl *

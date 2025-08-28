@@ -8693,6 +8693,18 @@ static inline bool VariableCanNeverBeAConstantExpression(VarDecl *Var,
   return !Var->isUsableInConstantExpressions(Context);
 }
 
+bool UnderGenericLambdaSpecialization(Sema &S) {
+  auto EnclosingDC = S.CurContext;
+  do {
+    if (isGenericLambdaCallOperatorSpecialization(EnclosingDC)) {
+      return true;
+    }
+    EnclosingDC = getLambdaAwareParentOfDeclContext(EnclosingDC);
+
+  } while (!EnclosingDC->isTranslationUnit());
+  return false;
+}
+
 /// Check if the current lambda has any potential captures
 /// that must be captured by any of its enclosing lambdas that are ready to
 /// capture. If there is a lambda that can capture a nested

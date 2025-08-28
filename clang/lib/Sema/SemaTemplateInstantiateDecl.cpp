@@ -4665,7 +4665,7 @@ TemplateDeclInstantiator::SubstFunctionType(FunctionDecl *D,
 
 void Sema::addInstantiatedLocalVarsToScope(FunctionDecl *Function,
                                            const FunctionDecl *PatternDecl,
-                                           LocalInstantiationScope &Scope) {
+                                           LocalInstantiationScope &Scope, bool AddLocalVarsToCapture) {
   LambdaScopeInfo *LSI = cast<LambdaScopeInfo>(getFunctionScopes().back());
 
   for (auto *decl : PatternDecl->decls()) {
@@ -4685,9 +4685,11 @@ void Sema::addInstantiatedLocalVarsToScope(FunctionDecl *Function,
       continue;
 
     Scope.InstantiatedLocal(VD, *it);
-    LSI->addCapture(cast<VarDecl>(*it), /*isBlock=*/false, /*isByref=*/false,
-                    /*isNested=*/false, VD->getLocation(), SourceLocation(),
-                    VD->getType(), /*Invalid=*/false);
+    if (AddLocalVarsToCapture) {
+      LSI->addCapture(cast<VarDecl>(*it), /*isBlock=*/false, /*isByref=*/false,
+                      /*isNested=*/false, VD->getLocation(), SourceLocation(),
+                      VD->getType(), /*Invalid=*/false);
+    }
   }
 }
 
